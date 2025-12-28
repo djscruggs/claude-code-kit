@@ -6,13 +6,14 @@
 # Usage:
 #   ./claude-setup              # Interactive mode
 #   ./claude-setup --force      # Overwrite existing .claude
+#   ./claude-setup --merge      # Merge with existing .claude (skip duplicates)
 #   ./claude-setup --yes        # Auto-detect, no prompts
 #   ./claude-setup --help       # Show help
 #
 
 set -e  # Exit on error
 
-VERSION="0.2.1"
+VERSION="0.3.0"
 
 # Colors for output
 RED='\033[0;31m'
@@ -25,6 +26,7 @@ NC='\033[0m' # No Color
 FORCE_MODE=false
 YES_MODE=false
 DEBUG_MODE=false
+MERGE_MODE=false
 
 # Parse arguments
 for arg in "$@"; do
@@ -41,6 +43,10 @@ for arg in "$@"; do
             DEBUG_MODE=true
             shift
             ;;
+        --merge|-m)
+            MERGE_MODE=true
+            shift
+            ;;
         --help|-h)
             echo "claude-setup v$VERSION"
             echo ""
@@ -49,6 +55,7 @@ for arg in "$@"; do
             echo "Usage:"
             echo "  claude-setup              Interactive mode with detection"
             echo "  claude-setup --force      Overwrite existing .claude directory"
+            echo "  claude-setup --merge      Merge with existing .claude (skip duplicates)"
             echo "  claude-setup --yes        Auto-detect, no prompts"
             echo "  claude-setup --debug      Enable debug output for troubleshooting"
             echo "  claude-setup --help       Show this help"
@@ -100,20 +107,36 @@ if [ -d ".claude" ]; then
     if [ "$FORCE_MODE" = true ]; then
         echo -e "${YELLOW}⚠ Removing existing .claude directory (--force)${NC}"
         rm -rf .claude
+    elif [ "$MERGE_MODE" = true ]; then
+        echo -e "${BLUE}ℹ Merging with existing .claude directory (--merge)${NC}"
+        echo -e "${BLUE}  Existing files will be preserved${NC}"
     else
         echo -e "${YELLOW}⚠ .claude directory already exists${NC}"
         if [ "$YES_MODE" = false ]; then
-            read -p "Overwrite? (y/N): " -n 1 -r
+            echo ""
+            echo "Choose an option:"
+            echo "  [o] Overwrite entire .claude directory"
+            echo "  [m] Merge (keep existing files, add new ones)"
+            echo "  [c] Cancel"
+            read -p "Your choice (o/m/C): " -n 1 -r
             echo
-            if [[ ! $REPLY =~ ^[Yy]$ ]]; then
-                echo "Cancelled."
-                exit 0
-            fi
+            case $REPLY in
+                [Oo])
+                    rm -rf .claude
+                    ;;
+                [Mm])
+                    MERGE_MODE=true
+                    echo -e "${BLUE}ℹ Merging with existing .claude directory${NC}"
+                    ;;
+                *)
+                    echo "Cancelled."
+                    exit 0
+                    ;;
+            esac
         else
-            echo "Use --force to overwrite, or remove .claude manually"
+            echo "Use --force to overwrite, --merge to merge, or remove .claude manually"
             exit 1
         fi
-        rm -rf .claude
     fi
 fi
 
@@ -392,22 +415,74 @@ mkdir -p .claude/{skills,hooks,agents,commands}
 # Step 5: Copy core infrastructure
 echo -e "${GREEN}✓${NC} Creating .claude directory"
 
-# Copy hooks
-cp -r "$TEMPLATE_DIR/core/hooks/"* .claude/hooks/
+# Copy hooks (merge mode - skip existing files)
+HOOKS_COPIED=0
+HOOKS_SKIPPED=0
+for hook_file in "$TEMPLATE_DIR/core/hooks/"*; do
+    hook_name=$(basename "$hook_file")
+    if [ -e ".claude/hooks/$hook_name" ]; then
+        HOOKS_SKIPPED=$((HOOKS_SKIPPED + 1))
+    else
+        cp -r "$hook_file" .claude/hooks/
+        HOOKS_COPIED=$((HOOKS_COPIED + 1))
+    fi
+done
 chmod +x .claude/hooks/*.sh 2>/dev/null || true
-echo -e "${GREEN}✓${NC} Installed core hooks (skill-activation-prompt, post-tool-use-tracker)"
+if [ $HOOKS_SKIPPED -gt 0 ]; then
+    echo -e "${GREEN}✓${NC} Installed $HOOKS_COPIED hook(s), skipped $HOOKS_SKIPPED existing hook(s)"
+else
+    echo -e "${GREEN}✓${NC} Installed core hooks (skill-activation-prompt, post-tool-use-tracker)"
+fi
 
-# Copy skill-developer
-cp -r "$TEMPLATE_DIR/core/skills/skill-developer" .claude/skills/
-echo -e "${GREEN}✓${NC} Installed skill-developer"
+# Copy skill-developer (merge mode - skip if exists)
+if [ -d ".claude/skills/skill-developer" ]; then
+    echo -e "${YELLOW}⚠${NC} Skipped skill-developer (already exists)"
+else
+    cp -r "$TEMPLATE_DIR/core/skills/skill-developer" .claude/skills/
+    echo -e "${GREEN}✓${NC} Installed skill-developer"
+fi
 
-# Copy core agents
-cp "$TEMPLATE_DIR/core/agents/"*.md .claude/agents/ 2>/dev/null || true
-echo -e "${GREEN}✓${NC} Installed core agents (6 files)"
+# Copy core agents (merge mode - skip existing files)
+AGENTS_COPIED=0
+AGENTS_SKIPPED=0
+for agent_file in "$TEMPLATE_DIR/core/agents/"*.md; do
+    [ -e "$agent_file" ] || continue
+    agent_name=$(basename "$agent_file")
+    if [ -e ".claude/agents/$agent_name" ]; then
+        AGENTS_SKIPPED=$((AGENTS_SKIPPED + 1))
+    else
+        cp "$agent_file" .claude/agents/
+        AGENTS_COPIED=$((AGENTS_COPIED + 1))
+    fi
+done
+if [ $AGENTS_COPIED -gt 0 ] || [ $AGENTS_SKIPPED -gt 0 ]; then
+    if [ $AGENTS_SKIPPED -gt 0 ]; then
+        echo -e "${GREEN}✓${NC} Installed $AGENTS_COPIED agent(s), skipped $AGENTS_SKIPPED existing agent(s)"
+    else
+        echo -e "${GREEN}✓${NC} Installed core agents ($AGENTS_COPIED files)"
+    fi
+fi
 
-# Copy core commands
-cp "$TEMPLATE_DIR/core/commands/"*.md .claude/commands/ 2>/dev/null || true
-echo -e "${GREEN}✓${NC} Installed slash commands (dev-docs)"
+# Copy core commands (merge mode - skip existing files)
+COMMANDS_COPIED=0
+COMMANDS_SKIPPED=0
+for command_file in "$TEMPLATE_DIR/core/commands/"*.md; do
+    [ -e "$command_file" ] || continue
+    command_name=$(basename "$command_file")
+    if [ -e ".claude/commands/$command_name" ]; then
+        COMMANDS_SKIPPED=$((COMMANDS_SKIPPED + 1))
+    else
+        cp "$command_file" .claude/commands/
+        COMMANDS_COPIED=$((COMMANDS_COPIED + 1))
+    fi
+done
+if [ $COMMANDS_COPIED -gt 0 ] || [ $COMMANDS_SKIPPED -gt 0 ]; then
+    if [ $COMMANDS_SKIPPED -gt 0 ]; then
+        echo -e "${GREEN}✓${NC} Installed $COMMANDS_COPIED command(s), skipped $COMMANDS_SKIPPED existing command(s)"
+    else
+        echo -e "${GREEN}✓${NC} Installed slash commands ($COMMANDS_COPIED files)"
+    fi
+fi
 
 # Step 6: Install selected kits
 INSTALLED_SKILLS=""
@@ -420,25 +495,45 @@ for kit in "${KITS_TO_INSTALL[@]}"; do
         continue
     fi
 
-    # Install skills from kit
+    # Install skills from kit (merge mode - skip existing)
     if [ -d "$kit_dir/skills" ]; then
         for skill_dir in "$kit_dir/skills"/*; do
             if [ -d "$skill_dir" ]; then
                 skill_name=$(basename "$skill_dir")
-                cp -r "$skill_dir" .claude/skills/
-                INSTALLED_SKILLS="$INSTALLED_SKILLS $skill_name"
+                if [ -d ".claude/skills/$skill_name" ]; then
+                    echo -e "  ${YELLOW}⚠${NC} Skipped skill: $skill_name (already exists)"
+                else
+                    cp -r "$skill_dir" .claude/skills/
+                    INSTALLED_SKILLS="$INSTALLED_SKILLS $skill_name"
+                fi
             fi
         done
     fi
 
-    # Install agents from kit
+    # Install agents from kit (merge mode - skip existing files)
     if [ -d "$kit_dir/agents" ]; then
-        cp "$kit_dir/agents/"*.md .claude/agents/ 2>/dev/null || true
+        for agent_file in "$kit_dir/agents/"*.md; do
+            [ -e "$agent_file" ] || continue
+            agent_name=$(basename "$agent_file")
+            if [ -e ".claude/agents/$agent_name" ]; then
+                echo -e "  ${YELLOW}⚠${NC} Skipped agent: $agent_name (already exists)"
+            else
+                cp "$agent_file" .claude/agents/
+            fi
+        done
     fi
 
-    # Install commands from kit
+    # Install commands from kit (merge mode - skip existing files)
     if [ -d "$kit_dir/commands" ]; then
-        cp "$kit_dir/commands/"*.md .claude/commands/ 2>/dev/null || true
+        for command_file in "$kit_dir/commands/"*.md; do
+            [ -e "$command_file" ] || continue
+            command_name=$(basename "$command_file")
+            if [ -e ".claude/commands/$command_name" ]; then
+                echo -e "  ${YELLOW}⚠${NC} Skipped command: $command_name (already exists)"
+            else
+                cp "$command_file" .claude/commands/
+            fi
+        done
     fi
 
     display_name=$(get_display_name "$kit_dir")

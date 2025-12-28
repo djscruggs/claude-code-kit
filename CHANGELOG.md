@@ -42,6 +42,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Merge Installation Mode** - Preserve existing customizations when re-running installation
+  - Added `--merge` flag to merge with existing `.claude/` directory instead of overwriting
+  - Interactive mode now offers three options: Overwrite, Merge, or Cancel
+  - Merge mode skips existing files (agents, commands, hooks, skills) to preserve customizations
+  - Settings.json properly merges hooks without duplicating
+  - Clear feedback showing which files were added vs. skipped
+  - Updated documentation with merge examples and behavior explanation
+
 - **Agent Auto-Activation System** - Agents now automatically suggest themselves based on user prompts
   - Added activation rules for all 7 core agents (code-architecture-reviewer, refactor-planner, code-refactor-master, documentation-architect, plan-reviewer, web-research-specialist, auto-error-resolver)
   - Extended `skill-activation-prompt.ts` hook to process both skills and agents

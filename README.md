@@ -220,16 +220,40 @@ npx github:blencorp/claude-code-kit
 
 ### Re-running to Add More Kits
 
+When you run the setup again on a project with existing `.claude/` directory:
+
 ```bash
 npx github:blencorp/claude-code-kit
 ```
 
-**Detects:** Existing installation
+**Interactive mode** prompts you to choose:
+- `[o]` Overwrite entire `.claude` directory
+- `[m]` Merge (keep existing files, add new ones)
+- `[c]` Cancel
 
-**Offers:**
-- Update existing kits
-- Add new kits
-- Keep current setup
+**Flags:**
+- `--merge` - Automatically merge with existing installation (skip duplicates)
+- `--force` - Overwrite everything without prompting
+- `--yes` - Auto-detect and install without prompts (errors if `.claude/` exists)
+
+**Examples:**
+
+```bash
+# Merge mode - preserves your customizations
+npx github:blencorp/claude-code-kit -- --merge
+
+# Force overwrite - fresh installation
+npx github:blencorp/claude-code-kit -- --force
+
+# Auto-install detected kits (no prompts)
+npx github:blencorp/claude-code-kit -- --yes
+```
+
+**Merge behavior:**
+- Skips existing agents, commands, hooks, and skills
+- Merges `settings.json` (appends new hooks without duplicating)
+- Preserves all your customizations
+- Shows which files were skipped vs. added
 
 ---
 
